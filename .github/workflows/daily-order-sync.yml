@@ -1,0 +1,41 @@
+name: Daily Shopify Order Sync
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"   # every 2 hours (UTC)
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: "Days back to pull orders (raise for first backfill run)"
+        required: false
+        default: "5"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Sync orders to Google Sheets (internal + supplier)
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHEET_ID_INTERNAL: ${{ secrets.SHEET_ID_INTERNAL }}
+          SHEET_ID_SUPPLIER: ${{ secrets.SHEET_ID_SUPPLIER }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          # Delivery-exception alerts (skipped with a log line if MAIL_USER is unset)
+          MAIL_USER: ${{ secrets.MAIL_USER }}
+          MAIL_PASS: ${{ secrets.MAIL_PASS }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          ALERT_TO: ${{ vars.ALERT_TO }}
+          STORE_NAME: ${{ vars.STORE_NAME }}
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days }}
+        run: python sync_orders.py

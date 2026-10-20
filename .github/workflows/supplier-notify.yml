@@ -1,0 +1,40 @@
+name: Daily Supplier Priority Alert
+
+on:
+  schedule:
+    - cron: "0 13 * * *"   # 9:00 AM ET — supplier email
+    - cron: "0 4 * * *"    # 9:00 PM Pacific — [EOD copy] to owner + support@
+  workflow_dispatch:
+    inputs:
+      test_to:
+        description: "TEST mode: send only to this address (e.g. you@example.com) instead of the supplier"
+        required: false
+        default: ""
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Email the priority unshipped list
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          MAIL_USER: ${{ secrets.MAIL_USER }}
+          MAIL_PASS: ${{ secrets.MAIL_PASS }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SUPPLIER_EMAIL: ${{ vars.SUPPLIER_EMAIL }}
+          SHEET_URL: ${{ vars.SHEET_URL }}
+          STORE_NAME: ${{ vars.STORE_NAME }}
+          SEND_TO: ${{ github.event.schedule == '0 4 * * *' && vars.EOD_SEND_TO || '' }}
+          TEST_TO: ${{ github.event.inputs.test_to }}
+        run: python notify_supplier.py
