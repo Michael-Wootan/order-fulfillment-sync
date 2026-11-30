@@ -23,6 +23,14 @@ The result was late orders found by customers instead of by the team, and no sha
 - **Flags delivery exceptions** (attempted delivery, failure, not delivered, delayed) from the tracking event history, turns the row orange, and emails customer service once per new problem with the customer details and the next step.
 - **Emails the supplier a daily digest** of high-value orders with no carrier scan, sorted by urgency. Order values are never shown. Orders stay on the list until scanned, then appear once in a "Shipped" section so the team sees them leave.
 
+### Supplier cost per order (added November 2026)
+
+A third job, `payments/payments_sync.js`, keeps the "Payments" sheet that the supplier is paid from. It replaced a Google Apps Script that was bound to the sheet and ran on the sheet's own triggers.
+
+- **Appends one row per new Shopify order:** the order number, the supplier's unit cost for each line item, the total owed and the date. Unit costs come from a `Cost Map` tab in the same sheet, so a price change is a cell edit. A line item with no matching rule is written as `?(product title)` and never guessed.
+- **Applies the refund and cancellation rules** to rows already in the sheet: a cancelled or never-paid order is zeroed, a full refund or a return is zeroed, a partial refund is prorated, a refused package keeps its cost because it was still shipped, and a discount that was processed as a partial refund changes nothing. The original cost is parked in its own column before any change.
+- **Has a read-only `verify` mode** that recomputes every order Shopify still returns and compares it with what is in the sheet, cell by cell.
+
 ## Architecture
 
 ```mermaid
@@ -71,6 +79,12 @@ Both scripts share one function, `eval_shipping`, so the supplier email and the 
 
 **Failures absorbed where they are cosmetic, surfaced where they matter.** Shopify calls retry on 429/5xx with exponential backoff, Sheets calls use gspread's `BackOffHTTPClient`, and SMTP sends retry three times. Notes, dropdowns, sorting and conditional-format cleanup are wrapped so they cannot fail a run. Stale conditional-format rules are deleted on every run so they cannot conflict with the script's colors. Orders over the priority threshold and implausible customer names (identical first and last name) are printed as flags in the run log, which the supplier does not see.
 
+**Verify before taking over as the writer.** The payments job was a port of a script that people already trusted with money. It ran in `verify` mode first, comparing its own numbers with the sheet's and logging every difference, and was scheduled only once the two agreed. The refund and order-total logic was carried over unchanged so the numbers could not drift, and the old triggers were deleted the same day the new schedule was turned on, because two writers would double every row.
+
+**Rows are written to explicit cells.** New order rows are placed directly under the last order row with a ranged write. An append call can land below unrelated content elsewhere on the tab.
+
+**No dependencies for the sheet access.** The Node job signs its own service-account token with `crypto` and calls the Sheets REST API with `fetch`, so there is no package install step and nothing to keep patched.
+
 ## Setup
 
 1. **Shopify:** create a Dev Dashboard app with `read_orders` (and fulfillment read) scopes. Use its client ID/secret (client-credentials grant), or a static `SHOPIFY_ADMIN_TOKEN`.
@@ -98,6 +112,16 @@ set -a; source .env; set +a
 python sync_orders.py        # update both spreadsheets
 python notify_supplier.py    # send the supplier digest (set TEST_TO first to send only to yourself)
 ```
+
+**Payments sheet (optional)**
+
+```bash
+node payments/test_payments.js                      # offline tests
+MODE=verify node payments/payments_sync.js          # read-only comparison with the sheet
+MODE=sync DRY_RUN=1 node payments/payments_sync.js  # log what would be written
+```
+
+It reads `PAYMENTS_SHEET_ID` plus the Shopify and Google variables above, and optionally `PAYMENTS_TAB`, `COST_MAP_TAB`, `START_ORDER_NUMBER`, `RULES_START` and `ORDER_FEE`. Its daily schedule stays off until the repository variable `ENABLE_PAYMENTS_SYNC` is `true`. This copy looks costs up in the Cost Map only; the production version also carries product-specific cost rules and the supplier's price tables, which are business data and are not published.
 
 **Run on a schedule:** the two workflows in `.github/workflows/` run the sync every two hours and the digest at 9 AM ET (with an end-of-day copy at 9 PM PT). Add the credentials as repository secrets, and `SUPPLIER_EMAIL`, `SHEET_URL`, `STORE_NAME`, `ALERT_TO` and `EOD_SEND_TO` as repository variables. Both workflows also have a manual "Run workflow" button.
 

@@ -1,0 +1,52 @@
+name: Payments sheet sync
+
+# Supplier cost per order, written to the "Payments" Google Sheet. A port of the
+# Apps Script that used to be bound to that sheet (see payments/payments_sync.js).
+# Once this job is the writer, the Apps Script triggers must stay deleted, or every
+# row is written twice.
+on:
+  schedule:
+    - cron: "20 14 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "verify = read-only comparison with the sheet; sync = write"
+        type: choice
+        options: [verify, sync]
+        default: verify
+      dry_run:
+        description: "With sync: log what would be written, write nothing"
+        type: boolean
+        default: true
+
+concurrency:
+  group: payments-sync
+  cancel-in-progress: false
+
+jobs:
+  payments:
+    # The schedule is off until the repository variable ENABLE_PAYMENTS_SYNC is 'true'.
+    # Run "verify" by hand first and turn the schedule on only when it reports no differences.
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_PAYMENTS_SYNC == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node payments/test_payments.js
+      - name: Payments sync
+        env:
+          TZ: America/Los_Angeles
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          PAYMENTS_SHEET_ID: ${{ secrets.PAYMENTS_SHEET_ID }}
+          PAYMENTS_TAB: ${{ vars.PAYMENTS_TAB }}
+          START_ORDER_NUMBER: ${{ vars.START_ORDER_NUMBER }}
+          RULES_START: ${{ vars.RULES_START }}
+          MODE: ${{ inputs.mode || 'sync' }}
+          DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '1' || '' }}
+        run: node payments/payments_sync.js

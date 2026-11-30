@@ -32,6 +32,14 @@ jobs:
           MAIL_USER: ${{ secrets.MAIL_USER }}
           MAIL_PASS: ${{ secrets.MAIL_PASS }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          # Same shipped-state sources as the sheet sync. Without these the alert
+          # ignored the Manual_Overrides tab and told the supplier to "check the
+          # package" on orders a person had already marked shipped or delivered.
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID_INTERNAL: ${{ secrets.SHEET_ID_INTERNAL }}
+          SHEET_ID_SUPPLIER: ${{ secrets.SHEET_ID_SUPPLIER }}
+          USPS_CLIENT_ID: ${{ secrets.USPS_CLIENT_ID }}
+          USPS_CLIENT_SECRET: ${{ secrets.USPS_CLIENT_SECRET }}
           SUPPLIER_EMAIL: ${{ vars.SUPPLIER_EMAIL }}
           SHEET_URL: ${{ vars.SHEET_URL }}
           STORE_NAME: ${{ vars.STORE_NAME }}
